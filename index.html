@@ -968,12 +968,30 @@ function openExit(){const r=S.run,d=DAYS[r.day-1];sheetLocked=true;const pairs=d
    if(Object.keys(pr).length){const log={day:r.day,date:today(),bpm:null,mist:false,pairs:pr,cpm:Math.max(...Object.values(pr)),diff:null,passed:r.ticks.every(Boolean),clean:[]};S.logs.push(log);const msgs=[];pbCheck(log,msgs,mult(r));if(msgs.length)toast(msgs.join(' · '),true)}
    finishRun(r.ticks.every(Boolean))}};draw()}
 /* one-minute counter */
-function openCounter(label,cb,onCancel){let n=0,end=0,iv=null;const prevLock=sheetLocked;sheetLocked=true;const SP=Math.min(SPEED,60);
- openSheet(`<div class="grab"></div><h2>One-minute changes${label?': '+esc(label):''}</h2><p class="dim" style="font-size:14px">Tap the pad once for every clean change (every string rings). The 60 s timer starts on your first tap.</p><button class="pad" id="padBtn" aria-label="Count one change">0<small>tap to start</small></button><p class="num" id="cntT" style="text-align:center;font:700 28px 'Barlow Condensed','Arial Narrow',sans-serif">60 s</p><div class="row"><button class="btn lg" id="cntCancel" style="flex:1">Cancel</button><button class="btn pri lg" id="cntUse" style="flex:1.4" disabled>Use 0</button></div>`);
- const fin=()=>{clearInterval(iv);$('cntUse').disabled=false;$('padBtn').querySelector('small').textContent='time';if(S.settings.sound)blockChime();vib([120,60,120])};
- $('padBtn').onclick=()=>{ac();if(!end){end=Date.now()+60000/SP;iv=setInterval(()=>{const s=Math.max(0,Math.ceil((end-Date.now())/1000*SP));$('cntT').textContent=s+' s';if(Date.now()>=end)fin()},100)}
-  if(Date.now()<end){n++;$('padBtn').firstChild.textContent=n;$('padBtn').querySelector('small').textContent='changes';$('cntUse').textContent='Use '+n;$('cntUse').disabled=false;vib(10)}};
- const close=()=>{clearInterval(iv);sheetLocked=prevLock;closeSheet()};
+/* mic listener for the counter: stable chord switches inside one pair count as changes */
+const Ear={iv:null,stream:null};
+async function earStart(pair,onChord,onState){ac();try{TU.stop()}catch(e){}
+ const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});Ear.stream=st;
+ const an=ctx.createAnalyser();an.fftSize=8192;an.smoothingTimeConstant=0;ctx.createMediaStreamSource(st).connect(an);
+ const db=new Float32Array(an.frequencyBinCount),td=new Float32Array(an.fftSize),t0=Date.now();let floor=1,cand=null,run=0;
+ Ear.iv=setInterval(()=>{an.getFloatTimeDomainData(td);let q=0;for(let i=0;i<td.length;i++)q+=td[i]*td[i];const rms=Math.sqrt(q/td.length);
+  if(Date.now()-t0<600){floor=Math.min(floor,rms);return}const gate=Math.max(0.004,floor*3);
+  if(rms<gate){cand=null;run=0;onState('quiet');return}
+  an.getFloatFrequencyData(db);const r=classifyChord(chromaFromDb(db,ctx.sampleRate,an.fftSize),pair);
+  const c=r.best.s>=0.7&&r.best.s-r.second.s>=0.03?r.best.n:null;if(c===cand)run++;else{cand=c;run=1}
+  if(c&&run===3)onChord(c,r.best.s);else if(!c)onState('unsure')},60)}
+function earStop(){clearInterval(Ear.iv);Ear.iv=null;try{Ear.stream&&Ear.stream.getTracks().forEach(t=>t.stop())}catch(e){}Ear.stream=null}
+function openCounter(label,cb,onCancel){let n=0,end=0,iv=null,last=null,listening=false;const prevLock=sheetLocked;sheetLocked=true;const SP=Math.min(SPEED,60);
+ const pair=(label||'').split(' ↔ ').map(x=>x.trim()),canHear=pair.length===2&&pair.every(x=>CHORDS[x])&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+ openSheet(`<div class="grab"></div><h2>One-minute changes${label?': '+esc(label):''}</h2><p class="dim" style="font-size:14px">Tap the pad once for every clean change (every string rings). The 60 s timer starts on your first tap.</p>${canHear?`<button class="btn wide" id="earBtn" style="margin-bottom:8px">Listen and count for me</button><p class="dim" id="earSt" style="font-size:13.5px;text-align:center;min-height:20px"></p>`:''}<button class="pad" id="padBtn" aria-label="Count one change">0<small>tap to start</small></button><p class="num" id="cntT" style="text-align:center;font:700 28px 'Barlow Condensed','Arial Narrow',sans-serif">60 s</p><div class="row"><button class="btn lg" id="cntCancel" style="flex:1">Cancel</button><button class="btn pri lg" id="cntUse" style="flex:1.4" disabled>Use 0</button></div>`);
+ const fin=()=>{clearInterval(iv);earStop();$('cntUse').disabled=false;$('padBtn').querySelector('small').textContent='time';if($('earSt'))$('earSt').textContent='Time. Mic off.';if(S.settings.sound)blockChime();vib([120,60,120])};
+ const startT=()=>{if(end)return;end=Date.now()+60000/SP;iv=setInterval(()=>{const s=Math.max(0,Math.ceil((end-Date.now())/1000*SP));$('cntT').textContent=s+' s';if(Date.now()>=end)fin()},100)};
+ const bump=()=>{if(Date.now()<end){n++;$('padBtn').firstChild.textContent=n;$('padBtn').querySelector('small').textContent='changes';$('cntUse').textContent='Use '+n;$('cntUse').disabled=false;vib(10)}};
+ $('padBtn').onclick=()=>{ac();startT();bump()};
+ if(canHear)$('earBtn').onclick=async()=>{const st=$('earSt');if(listening){earStop();listening=false;$('earBtn').textContent='Listen and count for me';st.textContent='Mic off. Tap the pad to count by hand.';return}
+  try{await earStart(pair,(c,sc)=>{st.textContent='Hearing '+c+' · match '+Math.round(sc*100)+'%';if(last===null){last=c;startT();return}if(c!==last){last=c;bump()}},s=>{if(s==='quiet')st.textContent=last?'Hearing '+last+' · waiting for the next chord':'Listening… strum '+pair[0]+' to start the timer'});
+   listening=true;$('earBtn').textContent='Stop listening';st.textContent='Listening… strum '+pair[0]+' to start the timer'}catch(e){st.textContent='Mic blocked here. Count by hand with the pad.'}};
+ const close=()=>{clearInterval(iv);earStop();sheetLocked=prevLock;closeSheet()};
  $('cntCancel').onclick=()=>{close();if(onCancel)onCancel()};
  $('cntUse').onclick=()=>{close();cb(n)}}
 
@@ -1295,6 +1313,15 @@ LS.tabIndex=0;LS.addEventListener('keydown',e=>{if(e.key==='ArrowRight')lGo(lIdx
 return{stop,setA4,setHs:v=>{S2.hs=v;store.set('hs',v);setHsBtn(v);drawHead()},reload:()=>{S2.preset=store.get('preset','std');ps.value=S2.preset;setA4(store.get('a4',440));S2.hs=store.get('hs','33');setHsBtn(S2.hs);S2.mode=store.get('mode','auto');setModeBtn(S2.mode);drawHead()}};
 })();
 
+/*CHORD ENGINE START*/
+/* chord ear: spectrum -> 12-bin chroma -> best matching chord template (templates include each note's harmonics) */
+function chordNotes(name){const c=CHORDS[name];if(!c)return[];const out=[];c[0].split('').forEach((ch,i)=>{if(ch!=='x')out.push(OPEN[i]+(+ch))});return out}
+const _tpl={};
+function chordTemplate(name){if(_tpl[name])return _tpl[name];const v=new Float32Array(12);chordNotes(name).forEach(m=>{for(let h=1;h<=6;h++){const pc=((Math.round(m+12*Math.log2(h))%12)+12)%12;v[pc]+=1/h}});return _tpl[name]=unit(v)}
+function unit(v){let s=0;for(let i=0;i<v.length;i++)s+=v[i]*v[i];s=Math.sqrt(s)||1;const o=new Float32Array(v.length);for(let i=0;i<v.length;i++)o[i]=v[i]/s;return o}
+function chromaFromDb(db,sr,N,fmin=70,fmax=1400){const v=new Float32Array(12),bw=sr/N;for(let k=Math.ceil(fmin/bw);k<=Math.min(db.length-1,fmax/bw);k++){const a=Math.pow(10,db[k]/20);if(a<1e-6)continue;const f=k*bw,pc=((Math.round(69+12*Math.log2(f/440))%12)+12)%12;v[pc]+=a*a}return unit(v)}
+function classifyChord(chroma,names){const sc=names.map(n=>{const t=chordTemplate(n);let d=0;for(let i=0;i<12;i++)d+=t[i]*chroma[i];return{n,s:d}}).sort((a,b)=>b.s-a.s);return{best:sc[0],second:sc[1]||{n:null,s:0}}}
+/*CHORD ENGINE END*/
 /* ---------- keyboard (laptop): each key presses an existing button, so all rules stay the same ---------- */
 document.addEventListener('keydown',e=>{
  const tg=e.target,tn=tg&&tg.tagName;if(e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(tn)||tg.isContentEditable)return;
