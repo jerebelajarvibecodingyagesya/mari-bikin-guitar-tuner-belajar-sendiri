@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Guitar tuner</title>
+<meta name="claude:search" content="A dark guitar tuner with a needle gauge from minus 50 to plus 50 cents, a big note readout and a tappable headstock. You can tune live with a microphone, record a short clip of one string and check its pitch, tune by ear with reference tones, follow a step-by-step lesson on how to tune, and practise with a metronome. Similar to a chromatic or strobe tuner app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#111315;--panel:#1b1e21;--line:#2c3136;--ink:#eef1f3;--dim:#9aa3ab;--ok:#3ee27f;--warn:#ffb238;--bad:#ff4d4d;--acc:#3ee27f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:12px 16px 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font:700 28px/1.05 "Barlow Condensed",sans-serif;margin:4px 0}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--dim)}
+.pill.on{color:var(--ok);border-color:var(--ok)}
+.pill.err{color:var(--bad);border-color:var(--bad)}
+nav{display:flex;gap:6px;overflow-x:auto;margin:10px 0 6px;padding-bottom:4px}
+nav button{flex:none;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.view{display:none}.view.show{display:block}
+</style>
+<div class="wrap">
+<header><h1>Guitar tuner</h1><span id="micPill" class="pill">Mic off</span></header>
+<nav id="tabs" role="tablist">
+<button data-v="tune" aria-selected="true">Tune</button>
+<button data-v="rec">Record &amp; check</button>
+<button data-v="ear">By ear</button>
+<button data-v="learn">Learn to tune</button>
+<button data-v="metro">Metronome</button>
+</nav>
+
+<style>
+.readout{position:relative;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 10px 14px}
+#gauge{width:100%;max-width:420px;display:block;margin:0 auto}
+.note{font:700 92px/0.9 "Barlow Condensed",sans-serif;margin-top:-4px;transition:color .2s}
+.note sub{font-size:34px;color:var(--dim);vertical-align:baseline;margin-left:2px}
+.meta{display:flex;justify-content:center;gap:16px;color:var(--dim);font-size:15px;margin-top:4px}
+.meta b{color:var(--ink);font-weight:600}
+.dir{margin-top:8px;font:600 20px/1.2 Inter,sans-serif;min-height:26px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+#strobe{display:none;width:100%;height:46px;border-radius:8px;margin-top:10px}
+.readout.strobe #strobe{display:block}
+.readout.intune{box-shadow:0 0 0 2px var(--ok),0 0 28px -6px var(--ok)}
+.start{display:block;width:100%;min-height:52px;margin:12px 0 4px;border:0;border-radius:12px;background:var(--acc);color:#07170d;font-weight:700;font-size:17px}
+.note-msg{font-size:14px;color:var(--dim);margin:6px 2px}
+.note-msg.err{color:var(--warn)}
+</style>
+<section id="v-tune" class="view show">
+ <div class="readout" id="readout">
+  <svg id="gauge" viewBox="0 0 300 176" aria-hidden="true"></svg>
+  <div class="note" id="note">–</div>
+  <div class="meta"><span><b id="cents">±0</b> cents</span><span><b id="hz">–</b> Hz</span><span>target <b id="tgt">–</b></span></div>
+  <div class="dir" id="dir" aria-live="polite">Pluck a string</div>
+  <canvas id="strobe"></canvas>
+ </div>
+ <button class="start" id="startBtn">Tap to start listening</button>
+ <p class="note-msg" id="micMsg">Uses your microphone. Tap the button, then Allow when the browser asks for the microphone.</p>
+</section>
+
+<style>
+.hs{background:var(--panel);border:1px solid var(--line);border-radius:18px;margin-top:12px;padding:12px}
+.hs h2,.card h2{font:600 15px/1.3 Inter,sans-serif;margin:0 0 6px;color:var(--dim)}
+#head{width:100%;max-width:340px;display:block;margin:0 auto}
+#head .peg{cursor:pointer}
+#head .peg circle{fill:#2a2f34;stroke:#5b646c;stroke-width:2}
+#head .peg.sel circle{fill:#173a26;stroke:var(--ok)}
+#head .peg.done circle{stroke:var(--ok)}
+#head text{fill:var(--ink);font:700 15px Inter,sans-serif;text-anchor:middle;pointer-events:none}
+#head .chk{fill:var(--ok);font-size:13px}
+.hint{font-size:13px;color:var(--dim);margin:8px 0 0}
+.allgood{display:none;margin-top:8px;padding:10px;border-radius:10px;background:#143a24;color:var(--ok);font-weight:600;text-align:center}
+.allgood.show{display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:44px;padding:0 12px;border:0;background:transparent}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 10px;font-size:16px}
+.step{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px}
+.step button{width:44px;height:44px;border:0;background:transparent;font-size:20px}
+.step span{min-width:84px;text-align:center;font-size:15px}
+.reset{min-height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;padding:0 12px}
+</style>
+<section id="hsWrap" class="hs">
+ <h2>Headstock: tap a peg to lock onto that string</h2>
+ <svg id="head" viewBox="0 0 300 250" role="group" aria-label="Guitar headstock pegs"></svg>
+ <div class="allgood" id="allGood">All 6 strings in tune ✓</div>
+ <p class="hint" id="pegHint">Wind direction: on most 3+3 headstocks, seen from the front, the left-side pegs tighten anticlockwise and the right-side pegs clockwise. Always check with a small turn while watching the needle.</p>
+ <div class="row">
+  <div class="seg" id="modeSeg" aria-label="Detection mode">
+   <button data-m="auto" aria-pressed="true">Auto</button><button data-m="manual" aria-pressed="false">Manual</button><button data-m="chrom" aria-pressed="false">Chromatic</button>
+  </div>
+  <div class="seg" id="viewSeg" aria-label="Display">
+   <button data-d="needle" aria-pressed="true">Needle</button><button data-d="strobe" aria-pressed="false">Strobe</button>
+  </div>
+ </div>
+ <div class="row">
+  <select id="preset" aria-label="Tuning preset"></select>
+  <div class="step" aria-label="Reference pitch"><button id="a4m" aria-label="Lower A4">−</button><span id="a4v">A4 440 Hz</span><button id="a4p" aria-label="Raise A4">+</button></div>
+  <div class="seg" id="hsSeg" aria-label="Headstock layout"><button data-h="33" aria-pressed="true">3+3</button><button data-h="6" aria-pressed="false">6 in line</button></div>
+  <button class="reset" id="resetTicks">Reset ✓</button>
+ </div>
+</section>
+
+<style>
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;margin-top:12px}
+.card p{margin:6px 0}
+.file{display:block;width:100%;min-height:52px;border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;font-weight:600;cursor:pointer}
+.file input{display:none}
+ol.tight{padding-left:20px;margin:6px 0}
+</style>
+<section id="v-rec" class="view">
+ <div class="card">
+  <h2>Record one string, then check it</h2>
+  <ol class="tight">
+   <li>Pick the string on the headstock below (or leave it on Auto).</li>
+   <li>Tap the button, record 2–3 seconds of that single open string ringing. A voice memo or a short video both work.</li>
+   <li>The needle above shows how far off it is and which way to turn.</li>
+  </ol>
+  <label class="file">🎙 Record or choose a clip<input type="file" id="recFile" accept="audio/*,video/*" capture></label>
+  <p class="note-msg" id="recMsg">Works inside the Claude viewer. Slower than live mode: turn, record again, repeat.</p>
+ </div>
+</section>
+
+<style>
+.strings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.strings button{min-height:60px;border-radius:12px;border:1px solid var(--line);background:#23272b;font:700 22px "Barlow Condensed",sans-serif}
+.strings button small{display:block;font:400 12px Inter,sans-serif;color:var(--dim)}
+.strings button.play{border-color:var(--ok);color:var(--ok)}
+label.chk{display:flex;align-items:center;gap:8px;min-height:44px}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px}
+.big{font:700 34px/1 "Barlow Condensed",sans-serif}
+.btn{min-height:44px;border-radius:10px;border:1px solid var(--line);background:#23272b;padding:0 14px}
+.btn.pri{background:var(--acc);color:#07170d;border:0;font-weight:700}
+</style>
+<section id="v-ear" class="view">
+ <div class="card">
+  <h2>Reference tones: tap a string, then match your guitar to it</h2>
+  <div class="strings" id="earStrings"></div>
+  <label class="chk"><input type="checkbox" id="loop"> Repeat the tone</label>
+ </div>
+ <div class="card">
+  <h2>Beat finder: hear when two notes match</h2>
+  <p>Two tones play together. When they are slightly apart you hear a slow "wah-wah" pulse (beats). Drag the slider until the pulse stops: that is what in tune sounds like.</p>
+  <input type="range" id="beatSlider" min="-30" max="30" value="18" step="1" aria-label="Second tone offset">
+  <div class="row"><button class="btn pri" id="beatPlay">Play both</button><span id="beatOut" class="note-msg">Pulse rate: –</span></div>
+ </div>
+ <div class="card">
+  <h2>Ear test: sharp or flat?</h2>
+  <p>You hear the reference, then a second note that is a little off. Pick which way it is off.</p>
+  <div class="row"><button class="btn pri" id="earGo">Play pair</button><button class="btn" id="earFlat">Flat ↓</button><button class="btn" id="earSharp">Sharp ↑</button></div>
+  <p id="earOut" class="note-msg">Score 0/0 · gap 20 cents</p>
+ </div>
+</section>
+
+<style>
+.lesson{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:8px}
+.lesson article{flex:0 0 100%;scroll-snap-align:start;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+.lesson h3{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:0 0 8px}
+.lesson p,.lesson li{font-size:15.5px}
+.dots{display:flex;gap:6px;justify-content:center;margin:10px 0}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.dots i.on{background:var(--acc)}
+.lnav{display:flex;justify-content:space-between;gap:8px}
+</style>
+<section id="v-learn" class="view">
+ <div class="lesson" id="lesson"></div>
+ <div class="dots" id="dots"></div>
+ <div class="lnav"><button class="btn" id="lPrev">← Previous</button><button class="btn pri" id="lNext">Next →</button></div>
+</section>
+
+<style>
+.bpm{font:700 96px/1 "Barlow Condensed",sans-serif;text-align:center}
+.beats{display:flex;justify-content:center;gap:10px;margin:10px 0}
+.beats i{width:18px;height:18px;border-radius:50%;background:var(--line)}
+.beats i.hit{background:var(--acc)}
+.beats i.hit.acc{background:var(--warn)}
+</style>
+<section id="v-metro" class="view">
+ <div class="card">
+  <div class="bpm" id="bpmOut">80</div>
+  <p class="note-msg" style="text-align:center">BPM</p>
+  <input type="range" id="bpm" min="30" max="200" value="80" aria-label="Tempo">
+  <div class="beats" id="beatDots"></div>
+  <div class="row" style="justify-content:center">
+   <button class="btn" id="bm5">−5</button><button class="btn pri" id="mGo">Start</button><button class="btn" id="bp5">+5</button><button class="btn" id="tap">Tap tempo</button>
+   <select id="sig" aria-label="Beats per bar"><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option><option value="6">6/8</option></select>
+  </div>
+  <p class="note-msg">Curriculum rule: add 4–5 BPM only after 3 clean reps in a row. Drop 10 BPM if a rep has more than 2 mistakes.</p>
+ </div>
+</section>
+</div>
+
+<script>
+/*ENGINE START*/
+const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const FLATS=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
+const PRESETS={
+ std:{label:'Standard (E A D G B E)',m:[40,45,50,55,59,64]},
+ dropd:{label:'Drop D (D A D G B E)',m:[38,45,50,55,59,64]},
+ half:{label:'Half-step down (E♭ A♭ D♭ G♭ B♭ E♭)',m:[39,44,49,54,58,63],flat:true},
+ dadgad:{label:'DADGAD',m:[38,45,50,55,57,62]},
+ openg:{label:'Open G (D G D G B D)',m:[38,43,50,55,59,62]},
+ opend:{label:'Open D (D A D F♯ A D)',m:[38,45,50,54,57,62]}
+};
+function midiToHz(m,a4){return a4*Math.pow(2,(m-69)/12)}
+function hzToMidi(f,a4){return 69+12*Math.log2(f/a4)}
+function cents(f,ref){return 1200*Math.log2(f/ref)}
+function noteName(m,flat){const n=((Math.round(m)%12)+12)%12;return{n:(flat?FLATS:NAMES)[n],o:Math.floor(Math.round(m)/12)-1}}
+function rms(b){let s=0;for(let i=0;i<b.length;i++)s+=b[i]*b[i];return Math.sqrt(s/b.length)}
+// YIN pitch detector. Returns {f, clarity} or null.
+function yin(buf,sr,fmin=60,fmax=1100,thr=0.12){
+ const tMin=Math.max(2,Math.floor(sr/fmax)),tMax=Math.min(Math.floor(sr/fmin),Math.floor(buf.length/2));
+ const W=buf.length-tMax,d=new Float32Array(tMax+2);
+ for(let t=1;t<=tMax+1;t++){let s=0;for(let i=0;i<W;i++){const x=buf[i]-buf[i+t];s+=x*x}d[t]=s}
+ const c=new Float32Array(tMax+2);c[0]=1;let run=0;
+ for(let t=1;t<=tMax+1;t++){run+=d[t];c[t]=run>0?d[t]*t/run:1}
+ let tau=-1;
+ for(let t=tMin;t<=tMax;t++){if(c[t]<thr){while(t+1<=tMax&&c[t+1]<c[t])t++;tau=t;break}}
+ if(tau<0){let best=1,bt=-1;for(let t=tMin;t<=tMax;t++)if(c[t]<best){best=c[t];bt=t}if(best>0.25)return null;tau=bt}
+ const a=c[tau-1],b=c[tau],e=c[tau+1]??b,den=a-2*b+e;
+ const shift=den!==0?0.5*(a-e)/den:0,tr=tau+Math.max(-1,Math.min(1,shift));
+ return{f:sr/tr,clarity:1-b};
+}
+// Fold octave errors toward a locked target.
+function foldOctave(f,target){
+ if(!target)return f;
+ while(Math.abs(cents(f,target))>600){f=f>target?f/2:f*2}
+ return f;
+}
+// Nearest string among targets (Hz) by cents distance.
+function nearestString(f,targets){
+ let bi=0,bd=1e9;targets.forEach((t,i)=>{const d=Math.abs(cents(f,t));if(d<bd){bd=d;bi=i}});return bi;
+}
+function median(a){const s=[...a].sort((x,y)=>x-y);return s.length?s[s.length>>1]:NaN}
+// Analyse a whole clip: median pitch over the sustained part.
+function analyseClip(data,sr,fmin=60){
+ const N=4096,hop=2048,frames=[];
+ for(let i=0;i+N<=data.length;i+=hop){const fr=data.subarray(i,i+N);frames.push({i,r:rms(fr)})}
+ if(!frames.length)return null;
+ const peak=Math.max(...frames.map(x=>x.r));if(peak<0.003)return null;
+ const on=frames.findIndex(x=>x.r>0.4*peak);
+ const est=[];
+ for(let k=on+2;k<frames.length&&k<on+2+40;k++){const fr=frames[k];if(fr.r<0.12*peak)break;const p=yin(data.subarray(fr.i,fr.i+N),sr,fmin);if(p&&p.clarity>0.8)est.push(p.f)}
+ if(est.length<2){const p=yin(data.subarray(frames[on].i,frames[on].i+N),sr,fmin);return p&&p.clarity>0.7?{f:p.f,n:1}:null}
+ return{f:median(est),n:est.length};
+}
+/*ENGINE END*/
+</script>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('gt_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('gt_'+k,JSON.stringify(v))}catch(e){}}};
+const S={preset:store.get('preset','std'),a4:store.get('a4',440),mode:store.get('mode','auto'),disp:store.get('disp','needle'),hs:store.get('hs','33'),sel:5,done:[0,0,0,0,0,0]};
+let ctx=null;
+function ac(){if(!ctx){const C=window.AudioContext||window.webkitAudioContext;ctx=new C()}if(ctx.state==='suspended')ctx.resume();return ctx}
+const targets=()=>PRESETS[S.preset].m.map(m=>midiToHz(m,S.a4));
+const isFlat=()=>!!PRESETS[S.preset].flat;
+
+/* tabs */
+const tabs=[...document.querySelectorAll('#tabs button')];
+tabs.forEach(b=>b.onclick=()=>{tabs.forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('show',v.id==='v-'+b.dataset.v));
+ $('hsWrap').style.display=['tune','rec'].includes(b.dataset.v)?'':'none';
+ if(b.dataset.v==='rec'){$('v-tune').classList.add('show');$('startBtn').style.display='none';$('micMsg').style.display='none';}
+ else{$('startBtn').style.display='';$('micMsg').style.display='';}
+});
+
+/* gauge */
+const G=$('gauge'),NS='http://www.w3.org/2000/svg',cx=150,cy=158,R=130;
+const ang=c=>Math.max(-50,Math.min(50,c))/50*80*Math.PI/180;
+function el(t,a,p=G){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e}
+function arc(c0,c1,r){const a0=ang(c0),a1=ang(c1);return`M${cx+r*Math.sin(a0)} ${cy-r*Math.cos(a0)} A${r} ${r} 0 0 1 ${cx+r*Math.sin(a1)} ${cy-r*Math.cos(a1)}`}
+el('path',{d:arc(-50,50,R),fill:'none',stroke:'#2c3136','stroke-width':14,'stroke-linecap':'round'});
+el('path',{d:arc(-10,10,R),fill:'none',stroke:'#5a4a1c','stroke-width':14});
+el('path',{d:arc(-3,3,R),fill:'none',stroke:'#3ee27f','stroke-width':14});
+for(let c=-50;c<=50;c+=5){const a=ang(c),l=c%10?8:16,r0=R-20;el('line',{x1:cx+r0*Math.sin(a),y1:cy-r0*Math.cos(a),x2:cx+(r0-l)*Math.sin(a),y2:cy-(r0-l)*Math.cos(a),stroke:c===0?'#eef1f3':'#6b747c','stroke-width':c%10?1.5:2.5})
+ if(c%10===0&&c){const r1=R-46;el('text',{x:cx+r1*Math.sin(a),y:cy-r1*Math.cos(a)+4,fill:'#9aa3ab','font-size':11,'text-anchor':'middle','font-family':'Inter'}).textContent=(c>0?'+':'')+c}}
+el('text',{x:22,y:172,fill:'#ff4d4d','font-size':12,'font-family':'Inter'}).textContent='♭ flat';
+el('text',{x:278,y:172,fill:'#ff4d4d','font-size':12,'font-family':'Inter','text-anchor':'end'}).textContent='sharp ♯';
+const needle=el('g',{});el('line',{x1:cx,y1:cy,x2:cx,y2:cy-R+4,stroke:'#eef1f3','stroke-width':3,'stroke-linecap':'round'},needle);
+el('circle',{cx,cy,r:7,fill:'#eef1f3'});
+needle.style.transition='transform .12s linear';needle.style.transformOrigin=`${cx}px ${cy}px`;
+
+/* headstock */
+const H=$('head');
+function drawHead(){
+ H.innerHTML='';const p=(t,a)=>el(t,a,H);
+ const tg=targets(),ms=PRESETS[S.preset].m;
+ if(S.hs==='33'){p('path',{d:'M110 245 L95 30 Q150 0 205 30 L190 245 Z',fill:'#3a2a1d',stroke:'#5a4330','stroke-width':2});}
+ else{p('path',{d:'M120 245 L120 20 Q150 0 190 30 L190 245 Z',fill:'#3a2a1d',stroke:'#5a4330','stroke-width':2});}
+ const pos=S.hs==='33'?[[60,205],[60,135],[60,65],[240,65],[240,135],[240,205]]:[[230,230],[230,193],[230,156],[230,119],[230,82],[230,45]];
+ // strings index 0 = string 6 (low)
+ pos.forEach(([x,y],i)=>{
+  const post=x<150?x+32:x-32;
+  p('line',{x1:x,y1:y,x2:post,y2:y,stroke:'#8a9198','stroke-width':4});
+  p('line',{x1:128+i*9,y1:245,x2:post,y2:y,stroke:'#c9ced2','stroke-width':(2.4-i*0.3).toFixed(2)});
+  p('circle',{cx:post,cy:y,r:4,fill:'#c9ced2'});
+  const g=p('g',{class:'peg'+(i===S.sel&&S.mode==='manual'?' sel':'')+(S.done[i]?' done':''),tabindex:0,role:'button','aria-label':'String '+(6-i)+' '+noteName(ms[i],isFlat()).n});
+  el('circle',{cx:x,cy:y,r:22},g);
+  const nn=noteName(ms[i],isFlat());el('text',{x,y:y+5},g).textContent=nn.n;
+  if(S.done[i])el('text',{x:x+(x<150?-30:30),y:y+5,class:'chk'},g).textContent='✓';
+  el('text',{x:x,y:y+40,fill:'#9aa3ab','font-size':10},g).textContent=(6-i)+' · '+tg[i].toFixed(1);
+  const pick=()=>{S.sel=i;if(S.mode!=='manual')setMode('manual');else drawHead();if(curTab()==='ear')tone(tg[i])};
+  g.addEventListener('click',pick);g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}});
+ });
+ $('allGood').classList.toggle('show',S.done.every(Boolean));
+ $('pegHint').style.display=S.hs==='33'?'':'none';
+}
+const curTab=()=>tabs.find(b=>b.getAttribute('aria-selected')==='true').dataset.v;
+
+/* controls */
+const ps=$('preset');for(const k in PRESETS){const o=document.createElement('option');o.value=k;o.textContent=PRESETS[k].label;ps.appendChild(o)}
+ps.value=S.preset;ps.onchange=()=>{S.preset=ps.value;store.set('preset',S.preset);S.done=[0,0,0,0,0,0];drawHead();drawEar()};
+function setA4(v){S.a4=Math.max(430,Math.min(450,v));store.set('a4',S.a4);$('a4v').textContent='A4 '+S.a4+' Hz';drawHead();drawEar()}
+$('a4m').onclick=()=>setA4(S.a4-1);$('a4p').onclick=()=>setA4(S.a4+1);
+function segInit(id,key,attr,cb){const bs=[...$(id).querySelectorAll('button')];const set=v=>{bs.forEach(b=>b.setAttribute('aria-pressed',b.dataset[attr]===v));};bs.forEach(b=>b.onclick=()=>{set(b.dataset[attr]);cb(b.dataset[attr])});set(S[key]);return set}
+const setModeBtn=segInit('modeSeg','mode','m',v=>setMode(v));
+function setMode(v){S.mode=v;store.set('mode',v);setModeBtn(v);drawHead()}
+segInit('viewSeg','disp','d',v=>{S.disp=v;store.set('disp',v);$('readout').classList.toggle('strobe',v==='strobe')});
+segInit('hsSeg','hs','h',v=>{S.hs=v;store.set('hs',v);drawHead()});
+$('readout').classList.toggle('strobe',S.disp==='strobe');
+$('resetTicks').onclick=()=>{S.done=[0,0,0,0,0,0];drawHead()};
+setA4(S.a4);
+
+/* display */
+let lastCents=0,holdStart=0,shownAt=0;
+function show(f,fromClip){
+ const tg=targets();let target,idx=-1,m;
+ if(S.mode==='chrom'){m=Math.round(hzToMidi(f,S.a4));target=midiToHz(m,S.a4)}
+ else{idx=S.mode==='manual'?S.sel:nearestString(f,tg);target=tg[idx];if(S.mode==='manual')f=foldOctave(f,target);m=PRESETS[S.preset].m[idx];if(S.mode==='auto'&&S.sel!==idx){S.sel=idx}}
+ let c=cents(f,target);
+ lastCents=fromClip?c:lastCents+0.35*(c-lastCents);c=lastCents;
+ const nn=noteName(m,isFlat());
+ $('note').innerHTML='';$('note').append(nn.n);const sub=document.createElement('sub');sub.textContent=nn.o;$('note').append(sub);
+ $('cents').textContent=(c>0?'+':c<0?'−':'±')+Math.abs(c).toFixed(1);
+ $('hz').textContent=f.toFixed(2);$('tgt').textContent=target.toFixed(2);
+ needle.style.transform=`rotate(${ang(c)*180/Math.PI}deg)`;
+ const a=Math.abs(c),cls=a<=3?'ok':a<=10?'warn':'bad';
+ $('note').className='note '+cls;
+ const d=$('dir');d.className='dir '+cls;
+ if(a<=3){d.textContent=(idx>=0?'String '+(6-idx)+' ':'')+'in tune ✓';
+  const now=performance.now();if(!holdStart)holdStart=now;
+  if(fromClip||now-holdStart>500){$('readout').classList.add('intune');if(idx>=0&&!S.done[idx]){S.done[idx]=1;drawHead();chime();try{navigator.vibrate&&navigator.vibrate(30)}catch(e){}}}}
+ else{holdStart=0;$('readout').classList.remove('intune');d.textContent=c<0?'Tune UP ↑ (tighten)':'Tune DOWN ↓ (loosen)'}
+ shownAt=performance.now();strobeC=c;
+}
+function idle(){$('dir').className='dir';$('dir').textContent='Pluck a string';$('readout').classList.remove('intune');holdStart=0;strobeC=null}
+
+/* strobe */
+let strobeC=null,sOff=0,sT=0;const sc=$('strobe'),sx=sc.getContext('2d');
+function strobeLoop(t){
+ const dt=sT?(t-sT)/1000:0;sT=t;
+ if(S.disp==='strobe'){const w=sc.clientWidth,h=sc.clientHeight;if(sc.width!==w)sc.width=w;if(sc.height!==h)sc.height=h;
+  if(strobeC!=null)sOff+=strobeC*4*dt;
+  sx.fillStyle='#0b0c0d';sx.fillRect(0,0,w,h);const band=18;
+  const col=strobeC==null?'#2c3136':Math.abs(strobeC)<=3?'#3ee27f':Math.abs(strobeC)<=10?'#ffb238':'#ff4d4d';
+  for(let r=0;r<3;r++){const off=(sOff*(r+1))%(band*2);sx.fillStyle=col;sx.globalAlpha=1-r*0.25;for(let x=-band*2+off;x<w;x+=band*2)sx.fillRect(x,r*h/3+2,band,h/3-4)}sx.globalAlpha=1}
+ requestAnimationFrame(strobeLoop)}
+requestAnimationFrame(strobeLoop);
+
+/* live mic */
+let an=null,buf=null,hist=[],floor=0.002,running=false;
+$('startBtn').onclick=async()=>{
+ const pill=$('micPill');
+ if(running){running=false;$('startBtn').textContent='Tap to start listening';pill.className='pill';pill.textContent='Mic off';return}
+ try{
+  const a=ac();
+  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const src=a.createMediaStreamSource(st);an=a.createAnalyser();an.fftSize=4096;src.connect(an);buf=new Float32Array(an.fftSize);
+  running=true;pill.className='pill on';pill.textContent='Listening…';$('startBtn').textContent='Stop listening';$('micMsg').className='note-msg';
+  const t0=performance.now();let minR=1;
+  const loop=()=>{if(!running)return;an.getFloatTimeDomainData(buf);const r=rms(buf);
+   if(performance.now()-t0<600){minR=Math.min(minR,r);floor=Math.max(0.002,minR*3)}
+   if(r<floor){pill.textContent='Too quiet';if(performance.now()-shownAt>900)idle()}
+   else{pill.textContent='Listening…';const p=yin(buf,a.sampleRate,S.preset==='std'||S.preset==='half'?70:60);
+    if(p&&p.clarity>0.85){hist.push(p.f);if(hist.length>5)hist.shift();show(median(hist))}}
+   setTimeout(loop,50)};loop();
+ }catch(e){pill.className='pill err';pill.textContent='Mic blocked';$('micMsg').className='note-msg err';$('micMsg').textContent='The microphone is blocked here. Use Record & check (works in this viewer) or By ear, or open this page in Chrome/Safari on a laptop for live mode.'}
+};
+
+/* record & check */
+$('recFile').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;const m=$('recMsg');m.className='note-msg';m.textContent='Analysing…';
+ try{const a=ac();const ab=await f.arrayBuffer();const au=await new Promise((res,rej)=>{const p=a.decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)});
+  const r=analyseClip(au.getChannelData(0),au.sampleRate);
+  if(!r){m.className='note-msg err';m.textContent='No clear note found. Pluck one open string firmly, keep the phone close, and record 2–3 seconds.';return}
+  show(r.f,true);m.textContent='Read from '+r.n+' frames. Adjust the peg, then record again.';
+ }catch(err){m.className='note-msg err';m.textContent='This file could not be read. Try an audio recording (voice memo) instead of video.'}
+ e.target.value='';
+};
+
+/* tones */
+function tone(f,dur=2.6,when=0,vol=0.35){
+ const a=ac(),t=a.currentTime+0.02+when,out=a.createGain();out.gain.value=vol;out.connect(a.destination);
+ for(let h=1;h<=8;h++){const o=a.createOscillator(),g=a.createGain();o.frequency.value=f*h;const amp=1/Math.pow(h,1.3);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+0.006);g.gain.exponentialRampToValueAtTime(0.0001,t+dur/(1+h*0.35));
+  o.connect(g);g.connect(out);o.start(t);o.stop(t+dur)}
+}
+function chime(){const a=ac();[1318.5,1975.5].forEach((f,i)=>{const o=a.createOscillator(),g=a.createGain(),t=a.currentTime+i*0.09;o.frequency.value=f;g.gain.setValueAtTime(0.08,t);g.gain.exponentialRampToValueAtTime(0.0001,t+0.35);o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+0.4)})}
+
+/* by ear */
+let loopT=null;
+function drawEar(){
+ const box=$('earStrings');box.innerHTML='';const tg=targets(),ms=PRESETS[S.preset].m;
+ ms.forEach((m,i)=>{const b=document.createElement('button');const nn=noteName(m,isFlat());b.textContent=nn.n+nn.o;const s=document.createElement('small');s.textContent='String '+(6-i)+' · '+tg[i].toFixed(1)+' Hz';b.append(s);
+  b.onclick=()=>{clearInterval(loopT);box.querySelectorAll('button').forEach(x=>x.classList.remove('play'));b.classList.add('play');tone(tg[i]);if($('loop').checked)loopT=setInterval(()=>tone(tg[i]),2600)};box.append(b)});
+}
+$('loop').onchange=()=>{if(!$('loop').checked)clearInterval(loopT)};
+drawEar();drawHead();
+$('beatSlider').oninput=()=>{const c=+$('beatSlider').value,f=110,d=Math.abs(f*Math.pow(2,c/1200)-f);$('beatOut').textContent='Offset '+(c>0?'+':'')+c+' cents · pulse '+d.toFixed(2)+' per second'+(Math.abs(c)<=2?' · basically in tune ✓':'')};
+$('beatPlay').onclick=()=>{const c=+$('beatSlider').value;tone(110,4,0,0.25);tone(110*Math.pow(2,c/1200),4,0,0.25);$('beatSlider').oninput()};
+$('beatSlider').oninput();
+let ear={gap:20,ans:0,ok:0,n:0};
+$('earGo').onclick=()=>{const f=146.83;ear.ans=Math.random()<0.5?-1:1;tone(f,1.4,0);tone(f*Math.pow(2,ear.ans*ear.gap/1200),1.4,1.5)};
+function guess(g){if(!ear.ans)return;ear.n++;const r=g===ear.ans;if(r){ear.ok++;ear.gap=Math.max(3,ear.gap-3)}else ear.gap=Math.min(30,ear.gap+4);
+ $('earOut').textContent=(r?'Correct ✓ ':'Not quite: it was '+(ear.ans>0?'sharp':'flat')+'. ')+'Score '+ear.ok+'/'+ear.n+' · next gap '+ear.gap+' cents';ear.ans=0}
+$('earFlat').onclick=()=>guess(-1);$('earSharp').onclick=()=>guess(1);
+
+/* lesson */
+const L=[
+ ['1 · Know your headstock','<p>Strings are numbered from the thickest: <b>6 = low E</b> up to <b>1 = high E</b>. Standard tuning, low to high: <b>E A D G B E</b>. A memory line: "Eddie Ate Dynamite, Good Bye Eddie".</p><p>Each peg controls the string that runs to it. Trace the string with your finger from the nut to the peg before turning anything. Turning the wrong peg is the #1 beginner mistake.</p>'],
+ ['2 · Always tune UP to the note','<p>If a string is sharp (too high), loosen it to <b>below</b> the note first, then tighten up to it.</p><p>Why: the gears and the string at the nut have a little slack. Coming up from below leaves the tension "locked" in, so the string stays in tune longer.</p>'],
+ ['3 · How to pluck for the tuner','<p>Pluck one open string firmly with your thumb or pick, near the sound hole. Mute the others with your fretting hand.</p><p>Read the needle about half a second after the pluck. The first instant (the attack) is always a bit sharp. Let it ring, do not keep re-plucking.</p>'],
+ ['4 · Your first full pass','<ol><li>Tap peg 6 on the headstock (Manual mode).</li><li>Pluck, read the arrow, turn a small amount (a quarter turn or less), pluck again.</li><li>When the needle sits in the green zone (±3 cents) you get a ✓.</li><li>Repeat for 5 → 1.</li><li><b>Do a second pass.</b> Tuning one string changes neck tension slightly, so the first ones drift. Two passes is normal.</li></ol>'],
+ ['5 · Relative tuning (no tuner)','<p>Once string 6 is right, the others can be tuned from it:</p><ul><li>5th fret of string 6 = open string 5 (A)</li><li>5th fret of string 5 = open string 4 (D)</li><li>5th fret of string 4 = open string 3 (G)</li><li><b>4th fret</b> of string 3 = open string 2 (B)</li><li>5th fret of string 2 = open string 1 (E)</li></ul><p>Play both notes together and listen for the "wah-wah" pulse. Try the Beat finder in By ear to hear what disappearing beats sound like.</p>'],
+ ['6 · Harmonics method (advanced)','<p>Touch a string lightly, directly above the 12th fret wire (don\'t press), pluck, and lift your finger: a bell-like note rings.</p><p>The 5th-fret harmonic of string 6 matches the 7th-fret harmonic of string 5 (same for 5↔4 and 4↔3). Two ringing harmonics make the beats very easy to hear, and both hands are free to turn the peg.</p>'],
+ ['7 · Train your ear','<p>Go to By ear → Ear test. You hear a reference note and then one slightly off. Say whether it is sharp or flat. The gap gets smaller as you improve (20 → 3 cents).</p><p>Target by the end of week 2: 8/10 correct at a 10-cent gap.</p>'],
+ ['8 · New strings & daily habit','<p>New strings stretch and go flat for several days. Expect to retune often in the first week after a string change.</p><p>Habit: tune <b>before every session</b> (it does not count toward your 30 minutes). Out-of-tune practice trains your ear wrong.</p>']
+];
+const LS=$('lesson'),D=$('dots');L.forEach(([h,b],i)=>{const a=document.createElement('article');a.innerHTML='<h3>'+h+'</h3>'+b;LS.append(a);const d=document.createElement('i');D.append(d)});
+const lIdx=()=>Math.round(LS.scrollLeft/LS.clientWidth);
+function lGo(i){i=Math.max(0,Math.min(L.length-1,i));LS.children[i].scrollIntoView({behavior:'smooth',block:'nearest',inline:'start'})}
+function lDots(){const i=lIdx();[...D.children].forEach((d,k)=>d.classList.toggle('on',k===i))}
+LS.addEventListener('scroll',lDots);lDots();
+$('lPrev').onclick=()=>lGo(lIdx()-1);$('lNext').onclick=()=>lGo(lIdx()+1);
+LS.tabIndex=0;LS.addEventListener('keydown',e=>{if(e.key==='ArrowRight')lGo(lIdx()+1);if(e.key==='ArrowLeft')lGo(lIdx()-1)});
+
+/* metronome: Web Audio clock scheduling */
+let bpm=store.get('bpm',80),mOn=false,nextT=0,beat=0,timer=null,taps=[];
+const bd=$('beatDots');
+function drawBeats(){bd.innerHTML='';for(let i=0;i<+$('sig').value;i++)bd.append(document.createElement('i'))}
+function setBpm(v){bpm=Math.max(30,Math.min(200,Math.round(v)));$('bpm').value=bpm;$('bpmOut').textContent=bpm;store.set('bpm',bpm)}
+function click(t,acc){const a=ac(),o=a.createOscillator(),g=a.createGain();o.frequency.value=acc?1600:1000;g.gain.setValueAtTime(acc?0.5:0.3,t);g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+0.06)}
+function sched(){const a=ac(),n=+$('sig').value;while(nextT<a.currentTime+0.12){const b=beat%n,t=nextT;click(t,b===0);setTimeout(()=>{[...bd.children].forEach((d,k)=>{d.className=k===b?'hit'+(b===0?' acc':''):''})},Math.max(0,(t-a.currentTime)*1000));nextT+=60/bpm;beat++}}
+$('mGo').onclick=()=>{if(mOn){mOn=false;clearInterval(timer);$('mGo').textContent='Start';return}const a=ac();mOn=true;beat=0;nextT=a.currentTime+0.06;timer=setInterval(sched,25);$('mGo').textContent='Stop'};
+$('bpm').oninput=()=>setBpm(+$('bpm').value);$('bm5').onclick=()=>setBpm(bpm-5);$('bp5').onclick=()=>setBpm(bpm+5);
+$('sig').onchange=drawBeats;
+$('tap').onclick=()=>{const t=performance.now();taps=taps.filter(x=>t-x<3000);taps.push(t);if(taps.length>1){const iv=(taps[taps.length-1]-taps[0])/(taps.length-1);setBpm(60000/iv)}};
+setBpm(bpm);drawBeats();
+}
+</script>
+</body>
+</html>
