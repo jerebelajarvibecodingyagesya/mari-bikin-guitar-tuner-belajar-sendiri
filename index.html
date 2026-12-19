@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#111315">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Guitar trainer</title>
@@ -171,6 +174,15 @@ details.card summary{cursor:pointer;font-weight:600;min-height:28px}
 .btn.ib{flex:none;min-width:48px;min-height:48px;padding:0 10px;font-weight:700}
 .btn.ib.on{border-color:var(--ok);color:var(--ok)}
 @media (max-height:740px){.rring{width:118px;margin:4px auto 0}.rring .t{font-size:36px}.rring .task{display:none}.tl{margin-top:4px}.rbody .card{margin-top:6px}}
+/* laptop: wider pages, two-column runner (timer + controls left, material right) */
+@media (min-width:900px){
+.wrap{max-width:760px}
+.run{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);column-gap:32px;align-content:start}
+.run>*{grid-column:1}.run>.rtop,.run>.tl{grid-column:1/-1}
+.run>.rbody{grid-column:2;grid-row:3/span 9;max-height:calc(100vh - 140px);margin-top:8px}
+.rring{width:min(240px,32vh);margin-top:16px}.rring .t{font-size:min(56px,8vh)}.rring .task{display:block}
+.run::after{content:"Space pause · Enter done · ↑↓ BPM · S skip · Esc leave";grid-column:1;font-size:12px;color:var(--dim);text-align:center;margin-top:10px}
+}
 .bdots{display:flex;gap:8px;align-items:center;justify-content:center;min-height:24px}
 .bdots i{width:14px;height:14px;border-radius:50%;background:var(--line);transition:background .05s}
 .bdots i.a{width:18px;height:18px}
@@ -1283,6 +1295,17 @@ LS.tabIndex=0;LS.addEventListener('keydown',e=>{if(e.key==='ArrowRight')lGo(lIdx
 return{stop,setA4,setHs:v=>{S2.hs=v;store.set('hs',v);setHsBtn(v);drawHead()},reload:()=>{S2.preset=store.get('preset','std');ps.value=S2.preset;setA4(store.get('a4',440));S2.hs=store.get('hs','33');setHsBtn(S2.hs);S2.mode=store.get('mode','auto');setModeBtn(S2.mode);drawHead()}};
 })();
 
+/* ---------- keyboard (laptop): each key presses an existing button, so all rules stay the same ---------- */
+document.addEventListener('keydown',e=>{
+ const tg=e.target,tn=tg&&tg.tagName;if(e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(tn)||tg.isContentEditable)return;
+ if(['sheet','tsheet','dlg','mile'].some(id=>$(id)&&$(id).classList.contains('show')))return;
+ const k=e.key,press=id=>{const b=$(id);if(b){e.preventDefault();b.click();return true}return false};
+ if(route==='run'){if(k===' ')press('rPause')||press('rTuned')||press('rNow');else if(k==='Enter')press('rDone')||press('rTuned')||press('rNow');else if(k==='s'||k==='S')press('rSkip');else if(k==='ArrowUp')press('bp5');else if(k==='ArrowDown')press('bm5');else if(k==='Escape')press('rClose');return}
+ if(route==='metro'){if(k===' ')press('mGo');else if(k==='t'||k==='T')press('mTap');else if(k==='ArrowUp'||k==='ArrowDown'){e.preventDefault();setMBpm(S.metro.bpm+(k==='ArrowUp'?1:-1)*(e.shiftKey?5:1))}return}
+ if(route==='tuner'&&k===' '){press('startBtn');return}
+ if(route==='today'&&k==='Enter'){press('startBtnT');return}
+ const tabs={'1':'#today','2':'#path','3':'#tuner','4':'#metro','5':'#progress'};if(tabs[k])go(tabs[k]);
+});
 /* ---------- boot ---------- */
 evalStreak();
 if(S.run&&S.run.ph==='next'){S.run.nextAt=Date.now()+NEXT_MS();save()}
